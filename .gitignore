@@ -1,0 +1,17 @@
+# Environment
+.env
+__pycache__/
+*.pyc
+
+# Cache
+cache/
+
+# IDE
+.vscode/
+.idea/
+
+# Tokens
+API_token.txt
+
+# OpenCode
+.opencode/
