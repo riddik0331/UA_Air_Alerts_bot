@@ -242,22 +242,36 @@ async def cb_view(callback: CallbackQuery):
     view_mode = parts[3]  # oblast' abo city
 
     info = regions.get_region(region_key)
+    if not info:
+        await callback.answer("❌ Область не знайдена", show_alert=True)
+        return
 
     await callback.message.edit_text("⏳ Завантажую дані...")
-
-    # Zavantazhuєmo danі
-    alerts_list = alerts.get_history(info["uid"])
     today = datetime.now(KYIV_TZ).date()
 
     if view_mode == "oblast":
+        # Tilky 1 zapyt: istoriya oblasti
+        alerts_list = alerts.get_history(info["uid"])
         text = await format_oblast(alerts_list, today, period, info)
     else:
-        # Filtruyemo oblasni danni po city_filter (bez dodatkovogo API-zapitu)
-        city_filter = info.get("city_filter")
-        if city_filter:
-            text = await format_city(alerts_list, today, period, info)
+        # Misto: Kyiv (uid=31) ta inshi mista lezhat OKREMO vid oblasti,
+        # tomu beremo istoriyu po center_uid. Tilky 1 zapyt u 99% vypadkiv.
+        city_uid = info.get("center_uid")
+        city_filter_cfg = info.get("city_filter")
+
+        city_alerts = alerts.get_history(city_uid) if city_uid else []
+
+        if city_alerts:
+            # Dani vzhe tilky po mistu — filtr ne potriben
+            text = await format_city(city_alerts, today, period, info, city_filter=None)
         else:
-            text = f"❌ Дані для {info['center']} недоступні"
+            # Fallback: API ne viddav okremu istoriyu mista —
+            # filtruyemo oblasni dani po city_filter (1 dodatkovyi zapyt, ale z keshem)
+            if not city_filter_cfg:
+                text = f"❌ Дані для {info['center']} недоступні"
+            else:
+                alerts_list = alerts.get_history(info["uid"])
+                text = await format_city(alerts_list, today, period, info, city_filter=city_filter_cfg)
 
     kb = [
         [InlineKeyboardButton(text="◀️ Назад", callback_data=f"back:{region_key}")],
@@ -361,9 +375,10 @@ async def format_oblast(alerts_list, today, period, info):
     return text
 
 
-async def format_city(alerts_list, today, period, info):
+async def format_city(alerts_list, today, period, info, city_filter=None):
     city_name = info["center"]
-    city_filter = info.get("city_filter")
+    # city_filter=None oznachaye: dani vzhe tilky po mistu, filtruvaty ne treba.
+    # Ryadok (napr. "м. Київ") oznachaye: filtruvaty oblasni dani po nazvi.
 
     if period == "today":
         n, dur, items = alerts.analyze_day(alerts_list, today, city_filter)
